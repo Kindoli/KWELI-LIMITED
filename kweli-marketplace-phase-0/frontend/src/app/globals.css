@@ -1,0 +1,8 @@
+@import "tailwindcss";
+
+/* KWELI colours, from the UI/UX specification. Phase 1 adds the rest of the design system. */
+@theme {
+  --color-green-950: #03170f;
+  --color-gold-500: #d4af6a;
+  --color-champagne-300: #e8cc91;
+}
