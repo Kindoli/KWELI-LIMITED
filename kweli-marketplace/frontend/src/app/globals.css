@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+/* KWELI design tokens. Each --color-x creates classes such as bg-x and text-x.
+   Rule: never put gold-500 text on a light background. Use bronze-700 there. */
+@theme {
+  --color-green-950: #03170f;
+  --color-green-900: #0b3a26;
+  --color-gold-500: #d4af6a;
+  --color-champagne-300: #e8cc91;
+  --color-bronze-700: #7a5a1e;
+  --color-ivory-50: #f7f6f2;
+  --color-ink-600: #5b6660;
+  --color-danger-700: #a32a2a;
+
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-display: var(--font-cormorant), Georgia, serif;
+
+  --radius: 0.25rem;
+}
+
+@layer base {
+  body {
+    @apply bg-ivory-50 font-sans text-green-950 antialiased;
+  }
+
+  /* A clear outline for people who use a keyboard. Champagne is used on dark areas. */
+  :focus-visible {
+    outline: 3px solid var(--color-bronze-700);
+    outline-offset: 2px;
+  }
+
+  .on-dark :focus-visible,
+  .on-dark:focus-visible {
+    outline-color: var(--color-champagne-300);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
