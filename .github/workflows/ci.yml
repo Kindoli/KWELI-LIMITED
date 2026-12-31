@@ -1,0 +1,77 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Actions are pinned to exact commits, so a changed tag cannot run new code here.
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: backend } }
+    services:
+      db: # exists only while the tests run
+        image: postgres:17
+        env: { POSTGRES_USER: kweli, POSTGRES_PASSWORD: ci-only, POSTGRES_DB: kweli }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U kweli" --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      DATABASE_URL: postgresql+psycopg://kweli:ci-only@localhost:5432/kweli
+      # Microsoft publishes this key for its storage emulator. It opens nothing real.
+      STORAGE_CONNECTION_STRING: "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;"
+      STORAGE_PUBLIC_URL: http://127.0.0.1:10000/devstoreaccount1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: docker run --detach --publish 10000:10000 mcr.microsoft.com/azure-storage/azurite azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy app tests
+      - run: uv run pytest --cov=app --cov-fail-under=80
+      # The ignored entry is in Pillow's ImageMath, which KWELI never calls, and needs a TIFF file, which it
+      # refuses. No corrected version existed on 2026-12-30. Remove the exception when one does.
+      - run: uv run pip-audit --ignore-vuln CVE-2026-137940
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env: { NEXT_TELEMETRY_DISABLED: "1" }
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test -- --run
+      - run: npm run build
+      - run: npm audit --audit-level=high
+
+  # Proves that a fresh copy starts with the commands in the README.
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cp .env.example .env
+      - run: docker compose up --build --detach --wait --wait-timeout 300
+      - run: docker compose exec -T api alembic upgrade head
+      - run: docker compose exec -T api python -m app.seeds.uganda
+      - run: curl --fail --silent http://localhost:3000/api/v1/health
+      - run: curl --fail --silent "http://localhost:3000/api/v1/locations?popular=true" | grep --quiet kira-town
+      - run: curl --fail --silent http://localhost:3000 | grep --quiet KWELI
+      - if: failure()
+        run: docker compose logs
